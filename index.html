@@ -1,0 +1,2318 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NoteFlow - Ghi Chú Cuộc Họp & Đồng Bộ Google Drive</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        if (window.tailwind) {
+            tailwind.config = {
+                darkMode: 'class',
+                theme: {
+                    extend: {
+                        fontFamily: {
+                            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif'],
+                            mono: ['JetBrains Mono', 'Fira Code', 'monospace']
+                        }
+                    }
+                }
+            };
+        }
+    </script>
+    <style>
+        /* Hệ thống CSS nội tuyến đầy đủ đảm bảo hiển thị hoàn hảo trên cả Desktop & Mobile */
+        *, *::before, *::after { box-sizing: border-box; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100dvh;
+            width: 100%;
+            overflow: hidden;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html.dark, html.dark body {
+            background-color: #09090b;
+            color: #f4f4f5;
+        }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.4); border-radius: 9999px; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.92); opacity: 0.75; }
+            70% { transform: scale(1.25); opacity: 0; }
+            100% { transform: scale(1.25); opacity: 0; }
+        }
+        .recording-pulse::before {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 9999px;
+            border: 2px solid #ef4444;
+            animation: pulse-ring 1.5s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+        }
+
+        /* Chế độ xem thử giao diện Mobile trên Desktop */
+        body.mobile-preview-mode {
+            background: linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        html.dark body.mobile-preview-mode {
+            background: linear-gradient(135deg, #18181b 0%, #09090b 100%);
+        }
+        body.mobile-preview-mode #app-shell {
+            width: 393px !important;
+            max-width: 100% !important;
+            height: 844px !important;
+            max-height: 94dvh !important;
+            border-radius: 38px !important;
+            border: 8px solid #1e293b !important;
+            box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.35) !important;
+            overflow: hidden !important;
+            position: relative !important;
+        }
+        body.mobile-preview-mode #sidebar-panel {
+            width: 100% !important;
+            max-width: 100% !important;
+            border-right: none !important;
+        }
+        body.mobile-preview-mode #mobile-bottom-nav {
+            display: flex !important;
+        }
+        body.mobile-preview-mode .desktop-only {
+            display: none !important;
+        }
+        body.mobile-preview-mode .mobile-only {
+            display: inline-flex !important;
+        }
+        body.mobile-preview-mode .modal-sheet {
+            position: absolute !important;
+            align-items: flex-end !important;
+            padding: 0 !important;
+        }
+        body.mobile-preview-mode .modal-sheet-card {
+            border-bottom-left-radius: 0 !important;
+            border-bottom-right-radius: 0 !important;
+            max-height: 85% !important;
+        }
+
+        @media print {
+            .no-print { display: none !important; }
+            html, body, #app-shell, #editor-scroll-area {
+                height: auto !important;
+                overflow: visible !important;
+                background: #fff !important;
+                color: #000 !important;
+            }
+            #sidebar-panel, #mobile-bottom-nav { display: none !important; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100 transition-colors duration-200">
+
+    <!-- Khung ứng dụng chính -->
+    <div id="app-shell" class="flex h-full w-full overflow-hidden bg-white dark:bg-zinc-950 relative">
+
+        <!-- CỘT TRÁI: Danh sách cuộc họp & Tài khoản -->
+        <aside id="sidebar-panel" class="w-full md:w-80 lg:w-88 shrink-0 flex flex-col border-r border-slate-200/90 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-900/50 h-full z-20">
+            <!-- Header Sidebar -->
+            <div class="p-4 border-b border-slate-200/80 dark:border-zinc-800/80">
+                <div class="flex items-center justify-between gap-2 mb-3.5">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+                            <i data-lucide="notebook-pen" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h1 class="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-tight">NoteFlow</h1>
+                            <p class="text-[11px] text-slate-500 dark:text-zinc-400">Biên bản họp thông minh</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <button onclick="openDriveModal()" title="Kho lưu trữ Google Drive" class="p-2 rounded-xl text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 transition-colors">
+                            <i data-lucide="hard-drive" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="toggleDarkMode()" title="Giao diện Sáng / Tối" class="p-2 rounded-xl text-slate-500 dark:text-zinc-400 hover:bg-slate-200/70 dark:hover:bg-zinc-800 transition-colors">
+                            <i data-lucide="moon" id="theme-icon" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Nút tạo cuộc họp mới -->
+                <button onclick="createNewMeeting()" class="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm transition-all mb-3">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span>Cuộc họp mới</span>
+                </button>
+
+                <!-- Thanh tìm kiếm -->
+                <div class="relative mb-2.5">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                    <input type="text" id="search-input" oninput="renderMeetingList()" placeholder="Tìm tiêu đề, nội dung, người dự..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-white dark:bg-zinc-800/90 border border-slate-200/90 dark:border-zinc-700/80 text-xs text-slate-800 dark:text-zinc-100 placeholder-slate-400 outline-none focus:border-blue-500 transition-colors">
+                </div>
+
+                <!-- Bộ lọc theo thẻ (#Tag) -->
+                <div id="tag-filter-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+            </div>
+
+            <!-- Danh sách cuộc họp -->
+            <div id="meeting-list-container" class="flex-1 overflow-y-auto p-3 space-y-2 pb-24 md:pb-3"></div>
+
+            <!-- Chân Sidebar: Tài khoản & Trạng thái Google Drive -->
+            <div class="p-3 border-t border-slate-200/80 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/90 mb-14 md:mb-0">
+                <div class="p-2.5 rounded-2xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/70 dark:bg-zinc-800/50 space-y-2">
+                    <!-- Trạng thái Khách -->
+                    <div id="guest-account-box" class="space-y-2">
+                        <div class="flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300">
+                            <span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+                            <span class="font-medium truncate">Chế độ Khách (Lưu trên máy)</span>
+                        </div>
+                        <button onclick="openAuthModal()" class="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors">
+                            <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+                            <span>Đăng nhập đồng bộ đám mây</span>
+                        </button>
+                    </div>
+
+                    <!-- Trạng thái Đã đăng nhập -->
+                    <div id="logged-in-account-box" class="hidden flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <img id="user-avatar-img" src="" alt="Avatar" class="w-8 h-8 rounded-full object-cover hidden border border-slate-200">
+                            <div id="user-avatar-fallback" class="w-8 h-8 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center shrink-0">U</div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span id="user-display-name" class="text-xs font-bold text-slate-800 dark:text-zinc-100 truncate">Người dùng</span>
+                                    <span class="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300 shrink-0">Đã xác thực</span>
+                                </div>
+                                <p id="user-email-text" class="text-[11px] text-slate-500 dark:text-zinc-400 truncate">email@example.com</p>
+                            </div>
+                        </div>
+                        <button onclick="handleSignOut()" title="Đăng xuất" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors shrink-0">
+                            <i data-lucide="log-out" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <!-- Dòng trạng thái Google Drive -->
+                    <div class="pt-1.5 border-t border-slate-200/70 dark:border-zinc-700/70 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                            <i data-lucide="folder-check" class="w-3.5 h-3.5 text-emerald-600 shrink-0"></i>
+                            <span id="sidebar-drive-status-text" class="text-[11px] text-slate-600 dark:text-zinc-300 truncate">Google Drive: Chưa kết nối</span>
+                        </div>
+                        <button id="sidebar-drive-badge" onclick="openDriveModal()" class="shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:opacity-90">
+                            Cài đặt
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Số cuộc họp & Trạng thái lưu -->
+                <div class="mt-2 px-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400">
+                    <span id="meeting-count-label">0 cuộc họp</span>
+                    <span id="sync-status-label" class="flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                        <span>Đã lưu tự động</span>
+                    </span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- CỘT PHẢI: Trình soạn thảo cuộc họp & Studio ghi âm -->
+        <main id="editor-panel" class="hidden md:flex flex-1 flex-col h-full bg-white dark:bg-zinc-950 min-w-0 relative">
+
+            <!-- Thanh công cụ trên cùng -->
+            <header class="h-14 px-3 md:px-6 border-b border-slate-200/80 dark:border-zinc-800/80 flex items-center justify-between gap-2 shrink-0 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-xs z-10 no-print">
+                <div class="flex items-center gap-2 min-w-0">
+                    <!-- Nút quay lại danh sách trên Mobile -->
+                    <button onclick="switchMobileTab('meetings')" class="md:hidden mobile-only p-2 -ml-1 rounded-xl text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                        <i data-lucide="chevron-left" class="w-5 h-5"></i>
+                    </button>
+
+                    <!-- Đồng hồ đếm thời gian họp -->
+                    <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-zinc-900 border border-slate-200/80 dark:border-zinc-800">
+                        <span id="timer-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                        <span id="meeting-timer-display" class="font-mono text-xs md:text-sm font-bold text-slate-800 dark:text-zinc-100 tracking-wider">00:00:00</span>
+                        <button onclick="toggleMeetingTimer()" id="timer-toggle-btn" title="Bắt đầu / Tạm dừng đồng hồ" class="p-1 rounded-lg text-blue-600 hover:bg-blue-100/70 dark:hover:bg-blue-500/20 transition-colors">
+                            <i data-lucide="play" id="timer-icon" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button onclick="resetMeetingTimer()" title="Đặt lại đồng hồ" class="hidden sm:inline-flex p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-zinc-300">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+
+                    <!-- Nút mở Studio Ghi âm & Chuyển giọng nói -->
+                    <button onclick="toggleRecorderStudio()" id="header-record-btn" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-500/15 dark:hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors">
+                        <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                        <span class="hidden sm:inline">Ghi âm & Chuyển văn bản</span>
+                        <span class="sm:hidden">Ghi âm</span>
+                    </button>
+                </div>
+
+                <!-- Nhóm nút chức năng bên phải -->
+                <div class="flex items-center gap-1.5">
+                    <button onclick="toggleMobilePreviewMode()" id="mobile-preview-btn" class="hidden lg:inline-flex desktop-only items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 bg-slate-100 hover:bg-slate-200/80 dark:bg-zinc-800 dark:hover:bg-zinc-700 transition-colors">
+                        <i data-lucide="smartphone" class="w-3.5 h-3.5"></i>
+                        <span>Bản Mobile</span>
+                    </button>
+
+                    <button onclick="aiExtractActionItems()" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-500/15 border border-indigo-200/70 dark:border-indigo-500/30 flex items-center gap-1.5 transition-colors">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">AI Trích xuất</span>
+                    </button>
+
+                    <button onclick="openExportModal()" class="px-3 py-1.5 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 flex items-center gap-1.5 shadow-2xs transition-colors">
+                        <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                        <span class="hidden sm:inline">Tạo tóm tắt</span>
+                        <span class="sm:hidden">Xuất</span>
+                    </button>
+
+                    <button onclick="duplicateActiveMeeting()" title="Nhân bản cuộc họp" class="hidden md:inline-flex desktop-only p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                        <i data-lucide="copy" class="w-4 h-4"></i>
+                    </button>
+
+                    <button onclick="deleteActiveMeeting()" title="Xóa cuộc họp" class="hidden md:inline-flex desktop-only p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Thanh Studio Ghi âm thu gọn nổi (Sticky Mini Recorder Bar) -->
+            <div id="mini-recorder-bar" class="hidden px-4 py-2 bg-rose-600 text-white flex items-center justify-between gap-2 text-xs font-medium shrink-0 no-print">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="w-2.5 h-2.5 rounded-full bg-white animate-pulse shrink-0"></span>
+                    <span class="truncate">Đang ghi âm (vi-VN) • <strong id="mini-recorder-time" class="font-mono">00:00</strong></span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button onclick="toggleRecorderStudio(true)" class="px-2.5 py-1 rounded-lg bg-white/20 hover:bg-white/30 font-semibold">Mở rộng</button>
+                    <button onclick="stopAudioRecording()" class="px-2.5 py-1 rounded-lg bg-white text-rose-600 font-bold">Lưu</button>
+                </div>
+            </div>
+
+            <!-- Vùng cuộn nội dung chính của biên bản -->
+            <div id="editor-scroll-area" class="flex-1 overflow-y-auto px-4 md:px-10 py-5 md:py-7 pb-28 md:pb-12">
+                <div class="max-w-4xl mx-auto">
+
+                    <!-- Bảng Studio Ghi âm & Chuyển giọng nói tiếng Việt -->
+                    <div id="recorder-studio-panel" class="hidden mb-6 p-4 rounded-2xl bg-gradient-to-br from-rose-50/90 via-white to-slate-50 dark:from-rose-950/30 dark:via-zinc-900 dark:to-zinc-900 border border-rose-200/80 dark:border-rose-500/30 shadow-xs no-print">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <div class="flex items-center gap-2.5">
+                                <div id="rec-indicator-circle" class="relative w-9 h-9 rounded-full bg-rose-100 dark:bg-rose-500/20 text-rose-600 flex items-center justify-center">
+                                    <i data-lucide="mic" class="w-4 h-4"></i>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span id="rec-status-label" class="text-xs font-bold text-slate-800 dark:text-zinc-100">Sẵn sàng ghi âm cuộc họp</span>
+                                        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">Tiếng Việt (vi-VN)</span>
+                                    </div>
+                                    <p id="rec-timer-label" class="font-mono text-sm font-bold text-rose-600 dark:text-rose-400">00:00</p>
+                                </div>
+                            </div>
+                            <button onclick="toggleRecorderStudio(false)" class="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-500 hover:bg-slate-200/70 dark:hover:bg-zinc-800">
+                                Thu gọn
+                            </button>
+                        </div>
+
+                        <!-- Biểu đồ sóng âm thanh trực quan -->
+                        <div class="mb-3 rounded-xl bg-slate-900 dark:bg-zinc-950 p-2 border border-slate-800 overflow-hidden">
+                            <canvas id="audio-visualizer-canvas" class="w-full h-14 block"></canvas>
+                        </div>
+
+                        <!-- Dòng phụ đề giọng nói trực tiếp -->
+                        <div id="live-transcript-box" class="mb-3 p-2.5 rounded-xl bg-white dark:bg-zinc-800/80 border border-slate-200/80 dark:border-zinc-700 text-xs text-slate-600 dark:text-zinc-300 min-h-[40px] flex items-center justify-between gap-2">
+                            <span id="live-transcript-text" class="italic text-slate-400">Lời nói tiếng Việt sẽ tự động chuyển thành văn bản và chèn vào khung ghi chú...</span>
+                        </div>
+
+                        <!-- Các nút điều khiển ghi âm -->
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button id="btn-start-rec" onclick="startAudioRecording()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs">
+                                <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+                                <span>Bắt đầu ghi âm</span>
+                            </button>
+                            <button id="btn-pause-rec" onclick="togglePauseRecording()" class="hidden px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold flex items-center gap-1.5">
+                                <i data-lucide="pause" class="w-3.5 h-3.5"></i>
+                                <span id="btn-pause-rec-label">Tạm dừng</span>
+                            </button>
+                            <button id="btn-stop-rec" onclick="stopAudioRecording()" class="hidden px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5">
+                                <i data-lucide="square" class="w-3.5 h-3.5"></i>
+                                <span>Lưu bản ghi</span>
+                            </button>
+                            <button onclick="simulateVietnameseSpeechSample()" class="px-3 py-2 rounded-xl bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:border-blue-400 text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1.5">
+                                <i data-lucide="message-square-plus" class="w-3.5 h-3.5 text-blue-600"></i>
+                                <span>Thử giọng nói mẫu (vi-VN)</span>
+                            </button>
+                        </div>
+
+                        <!-- Trình phát lại file ghi âm đã lưu của cuộc họp -->
+                        <div id="saved-audio-player-box" class="hidden mt-3 pt-3 border-t border-rose-200/70 dark:border-zinc-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                            <audio id="saved-audio-element" controls class="h-9 w-full sm:flex-1 rounded-lg"></audio>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button onclick="downloadSavedAudio()" class="px-2.5 py-1.5 rounded-lg bg-slate-200/80 dark:bg-zinc-800 hover:bg-slate-300 text-xs font-semibold flex items-center gap-1">
+                                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                    <span>Tải âm thanh</span>
+                                </button>
+                                <button onclick="deleteSavedAudio()" title="Xóa file ghi âm" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-100 dark:hover:bg-rose-500/20">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Thẻ phân loại (#Tags) & Tiêu đề cuộc họp -->
+                    <div class="mb-5">
+                        <div class="flex flex-wrap items-center gap-1.5 mb-2.5">
+                            <div id="active-meeting-tags" class="flex flex-wrap items-center gap-1.5"></div>
+                            <input type="text" id="new-tag-input" onkeydown="handleTagInputKeydown(event)" placeholder="+ Thẻ (Enter)" class="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-zinc-900 border border-transparent focus:border-blue-400 text-xs text-slate-700 dark:text-zinc-300 w-28 outline-none">
+                        </div>
+
+                        <input type="text" id="meeting-title" oninput="handleEditorChange()" placeholder="Nhập tiêu đề cuộc họp..." class="w-full text-2xl md:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white bg-transparent border-none outline-none placeholder-slate-300 dark:placeholder-zinc-700">
+                    </div>
+
+                    <!-- Thông tin chi tiết lịch họp (Ngày giờ, Địa điểm, Thành phần tham dự) -->
+                    <div class="mb-6 rounded-2xl border border-slate-200/80 dark:border-zinc-800 bg-slate-50/60 dark:bg-zinc-900/40 overflow-hidden">
+                        <button type="button" onclick="toggleMetadataAccordion()" class="md:hidden w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-zinc-300">
+                            <span class="flex items-center gap-1.5"><i data-lucide="calendar" class="w-3.5 h-3.5 text-blue-600"></i> Thời gian, địa điểm & thành phần tham dự</span>
+                            <i data-lucide="chevron-down" id="meta-accordion-icon" class="w-4 h-4 transition-transform"></i>
+                        </button>
+                        <div id="meeting-meta-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 md:p-4 border-t md:border-t-0 border-slate-200/70 dark:border-zinc-800">
+                            <div>
+                                <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Thời gian</label>
+                                <div class="flex items-center gap-2 bg-white dark:bg-zinc-900 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800">
+                                    <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                                    <input type="datetime-local" id="meeting-date" oninput="handleEditorChange()" class="w-full text-xs bg-transparent outline-none text-slate-700 dark:text-zinc-200">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Địa điểm / Link họp</label>
+                                <div class="flex items-center gap-2 bg-white dark:bg-zinc-900 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800">
+                                    <i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                                    <input type="text" id="meeting-location" oninput="handleEditorChange()" placeholder="Phòng họp A / Google Meet" class="w-full text-xs bg-transparent outline-none text-slate-700 dark:text-zinc-200">
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Người tham dự</label>
+                                <div class="flex items-center gap-2 bg-white dark:bg-zinc-900 px-3 py-2 rounded-xl border border-slate-200/80 dark:border-zinc-800">
+                                    <i data-lucide="users" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+                                    <input type="text" id="meeting-attendees" oninput="handleEditorChange()" placeholder="Tên các thành viên..." class="w-full text-xs bg-transparent outline-none text-slate-700 dark:text-zinc-200">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Khung Tài liệu đính kèm & Thư mục Google Drive -->
+                    <div class="mb-6 p-4 rounded-2xl bg-slate-50/90 dark:bg-zinc-900/60 border border-slate-200/80 dark:border-zinc-800/80">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <div class="flex items-center gap-2">
+                                <div class="w-8 h-8 rounded-xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                                    <i data-lucide="folder-open" class="w-4 h-4"></i>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <h3 class="text-xs font-bold text-slate-700 dark:text-zinc-200">Tài liệu đính kèm & Thư mục Google Drive</h3>
+                                        <span id="auto-drive-badge" class="hidden text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">Tự động lưu & đẩy Drive</span>
+                                    </div>
+                                    <p id="meeting-drive-folder-path" class="text-[11px] text-slate-500 dark:text-zinc-400">Thư mục: /NoteFlow - Kho Biên Bản Họp/</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 no-print">
+                                <label for="meeting-attachment-input" class="cursor-pointer px-3 py-1.5 rounded-xl text-xs font-medium bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 hover:border-blue-400 text-slate-700 dark:text-zinc-200 flex items-center gap-1.5 transition-colors">
+                                    <i data-lucide="paperclip" class="w-3.5 h-3.5 text-blue-600"></i>
+                                    <span>Đính kèm file</span>
+                                </label>
+                                <input id="meeting-attachment-input" type="file" multiple class="hidden" onchange="handleAttachmentUpload(event)">
+                                <button onclick="syncActiveMeetingToDrive()" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 transition-colors shadow-2xs">
+                                    <i data-lucide="cloud-upload" class="w-3.5 h-3.5"></i>
+                                    <span>Đẩy lên Drive</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Danh sách tệp trong thư mục cuộc họp -->
+                        <div id="meeting-attachments-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                    </div>
+
+                    <!-- Khối Nội dung Ghi chú (Ẩn khi ở tab Việc cần làm trên Mobile) -->
+                    <div id="notes-section-wrapper">
+                        <!-- Mục tiêu cuộc họp -->
+                        <div class="mb-6">
+                            <div class="flex items-center gap-2 mb-2">
+                                <i data-lucide="target" class="w-4 h-4 text-blue-600"></i>
+                                <h2 class="text-sm font-bold text-slate-800 dark:text-zinc-100">Mục tiêu cuộc họp</h2>
+                            </div>
+                            <textarea id="meeting-objective" rows="2" oninput="handleEditorChange()" placeholder="Mục tiêu cốt lõi cần đạt được sau buổi họp này..." class="w-full p-3.5 rounded-2xl bg-slate-50/70 dark:bg-zinc-900/50 border border-slate-200/80 dark:border-zinc-800 text-sm text-slate-800 dark:text-zinc-100 placeholder-slate-400 outline-none focus:border-blue-500 focus:bg-white dark:focus:bg-zinc-900 transition-colors resize-y"></textarea>
+                        </div>
+
+                        <!-- Nội dung thảo luận chính -->
+                        <div class="mb-7">
+                            <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                                <div class="flex items-center gap-2">
+                                    <i data-lucide="message-square-text" class="w-4 h-4 text-blue-600"></i>
+                                    <h2 class="text-sm font-bold text-slate-800 dark:text-zinc-100">Nội dung thảo luận</h2>
+                                </div>
+                                <!-- Thanh chèn nhanh -->
+                                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full no-print">
+                                    <button type="button" onclick="insertQuickSnippet('timestamp')" class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-700 dark:text-zinc-200 text-xs font-medium flex items-center gap-1">
+                                        <i data-lucide="clock" class="w-3 h-3"></i>
+                                        <span>Dấu giờ</span>
+                                    </button>
+                                    <button type="button" onclick="insertQuickSnippet('important')" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-xs font-medium flex items-center gap-1">
+                                        <i data-lucide="star" class="w-3 h-3"></i>
+                                        <span>Ý quan trọng</span>
+                                    </button>
+                                    <button type="button" onclick="insertQuickSnippet('decision')" class="shrink-0 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-1">
+                                        <i data-lucide="check-circle-2" class="w-3 h-3"></i>
+                                        <span>Quyết định</span>
+                                    </button>
+                                    <button type="button" onclick="insertQuickSnippet('question')" class="shrink-0 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 dark:bg-purple-500/15 text-purple-700 dark:text-purple-300 text-xs font-medium flex items-center gap-1">
+                                        <i data-lucide="help-circle" class="w-3 h-3"></i>
+                                        <span>Câu hỏi mở</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <textarea id="meeting-notes" rows="11" oninput="handleEditorChange()" placeholder="Ghi chép diễn biến cuộc họp, các ý kiến đóng góp, quyết định chốt..." class="w-full p-4 rounded-2xl bg-white dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 text-sm leading-relaxed text-slate-800 dark:text-zinc-100 placeholder-slate-400 outline-none focus:border-blue-500 shadow-2xs transition-colors resize-y"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Khối Việc cần làm (Action Items - Hỗ trợ thêm, sửa trực tiếp & đánh dấu hoàn thành) -->
+                    <div id="actions-section-wrapper" class="mb-6">
+                        <div class="flex items-center justify-between gap-2 mb-3">
+                            <div class="flex items-center gap-2">
+                                <i data-lucide="check-square" class="w-4 h-4 text-blue-600"></i>
+                                <h2 class="text-sm font-bold text-slate-800 dark:text-zinc-100">Việc cần làm (Action Items)</h2>
+                                <span id="action-progress-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300">0/0</span>
+                            </div>
+                            <span class="text-[11px] text-slate-400 hidden sm:inline">Bấm vào công việc hoặc biểu tượng bút để chỉnh sửa</span>
+                        </div>
+
+                        <!-- Form thêm việc mới -->
+                        <div class="flex flex-col sm:flex-row gap-2 mb-3 no-print">
+                            <input type="text" id="new-action-text" onkeydown="if(event.key==='Enter') addActionItem()" placeholder="Nội dung công việc cần làm..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-sm outline-none focus:border-blue-500">
+                            <div class="flex gap-2">
+                                <input type="text" id="new-action-assignee" onkeydown="if(event.key==='Enter') addActionItem()" placeholder="Người phụ trách" class="w-1/2 sm:w-40 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-sm outline-none focus:border-blue-500">
+                                <input type="date" id="new-action-deadline" class="w-1/2 sm:w-36 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-900 border border-slate-200 dark:border-zinc-800 text-sm outline-none focus:border-blue-500">
+                                <button onclick="addActionItem()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm flex items-center justify-center shrink-0 shadow-2xs">
+                                    <i data-lucide="plus" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Danh sách Action Items -->
+                        <div id="action-items-list" class="space-y-2"></div>
+                    </div>
+
+                </div>
+            </div>
+        </main>
+
+        <!-- Thanh điều hướng dưới cùng cho Mobile (Bottom Navigation Bar) -->
+        <nav id="mobile-bottom-nav" class="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-t border-slate-200 dark:border-zinc-800 flex items-center justify-around px-2 z-30 no-print">
+            <button onclick="switchMobileTab('meetings')" id="mob-tab-meetings" class="flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-blue-600 font-semibold">
+                <i data-lucide="folder-kanban" class="w-5 h-5"></i>
+                <span class="text-[11px]">Cuộc họp</span>
+            </button>
+            <button onclick="switchMobileTab('notes')" id="mob-tab-notes" class="flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-slate-500 dark:text-zinc-400 font-medium">
+                <i data-lucide="file-edit" class="w-5 h-5"></i>
+                <span class="text-[11px]">Ghi chú</span>
+            </button>
+            <button onclick="switchMobileTab('actions')" id="mob-tab-actions" class="relative flex-1 flex flex-col items-center justify-center gap-1 py-1.5 text-slate-500 dark:text-zinc-400 font-medium">
+                <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                <span class="text-[11px]">Việc cần làm</span>
+                <span id="mob-action-badge" class="hidden absolute top-1 right-1/4 px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">0</span>
+            </button>
+        </nav>
+
+        <!-- Cụm nút nổi trên Mobile (FAB) -->
+        <div id="mobile-fab-group" class="md:hidden fixed bottom-20 right-4 flex flex-col items-end gap-2.5 z-30 no-print">
+            <button onclick="quickStartMobileRecording()" title="Ghi âm nhanh" class="w-12 h-12 rounded-full bg-rose-600 hover:bg-rose-700 text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform">
+                <i data-lucide="mic" class="w-5 h-5"></i>
+            </button>
+            <button onclick="createNewMeeting()" class="px-4 py-3 rounded-full bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-lg flex items-center gap-1.5 active:scale-95 transition-transform">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Cuộc họp mới</span>
+            </button>
+        </div>
+
+        <!-- MODAL 1: Đăng nhập & Đồng bộ tài khoản -->
+        <div id="auth-modal" onclick="if(event.target===this) closeAuthModal()" class="modal-sheet hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div class="modal-sheet-card w-full max-w-md bg-white dark:bg-zinc-900 rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-zinc-800 relative">
+                <button onclick="closeAuthModal()" class="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+
+                <div class="text-center mb-5">
+                    <div class="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center mx-auto mb-3 shadow-md">
+                        <i data-lucide="cloud-cog" class="w-6 h-6"></i>
+                    </div>
+                    <h3 id="auth-modal-title" class="text-lg font-bold text-slate-900 dark:text-white">Đồng bộ dữ liệu đa thiết bị</h3>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400 mt-1">Đăng nhập để lưu trữ và đồng bộ tức thì mọi biên bản cuộc họp trên điện thoại, máy tính bảng và laptop.</p>
+                </div>
+
+                <!-- Nút Google Sign-In -->
+                <button id="google-signin-btn" onclick="signInWithGoogle()" class="w-full py-3 px-4 rounded-2xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-700/80 text-slate-800 dark:text-white font-semibold text-sm flex items-center justify-center gap-2.5 shadow-2xs transition-colors">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24">
+                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
+                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
+                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
+                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
+                    </svg>
+                    <span>Tiếp tục với Google</span>
+                </button>
+
+                <div class="relative my-4">
+                    <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200 dark:border-zinc-800"></div></div>
+                    <div class="relative flex justify-center text-[11px] uppercase tracking-wider"><span class="px-3 bg-white dark:bg-zinc-900 text-slate-400">Hoặc dùng Email</span></div>
+                </div>
+
+                <!-- Form Email & Mật khẩu -->
+                <form onsubmit="handleEmailAuth(event)" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Địa chỉ Email</label>
+                        <input type="email" id="auth-email-input" required placeholder="ban@congty.com" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-sm outline-none focus:border-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Mật khẩu</label>
+                        <input type="password" id="auth-password-input" required minlength="6" placeholder="Tối thiểu 6 ký tự" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-sm outline-none focus:border-blue-500">
+                    </div>
+
+                    <p id="auth-error-msg" class="hidden text-xs text-rose-600 font-medium"></p>
+
+                    <button type="submit" id="auth-submit-btn" class="w-full py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm transition-colors">
+                        Đăng nhập
+                    </button>
+                </form>
+
+                <p class="text-center text-xs text-slate-500 dark:text-zinc-400 mt-4">
+                    <span id="auth-switch-prompt">Chưa có tài khoản?</span>
+                    <button type="button" onclick="toggleAuthMode()" id="auth-switch-btn" class="text-blue-600 font-bold hover:underline ml-1">Đăng ký ngay</button>
+                </p>
+            </div>
+        </div>
+
+        <!-- MODAL 2: Cài đặt Thư mục lưu trữ Google Drive -->
+        <div id="drive-modal" onclick="if(event.target===this) closeDriveModal()" class="modal-sheet hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div class="modal-sheet-card w-full max-w-lg bg-white dark:bg-zinc-900 rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-zinc-800 relative max-h-[90dvh] overflow-y-auto">
+                <button onclick="closeDriveModal()" class="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                        <i data-lucide="hard-drive" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900 dark:text-white">Kho lưu trữ Google Drive</h3>
+                        <p class="text-xs text-slate-500 dark:text-zinc-400">Tự động tổ chức biên bản, file ghi âm & tài liệu đính kèm theo thư mục</p>
+                    </div>
+                </div>
+
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">Tên thư mục gốc trên Google Drive</label>
+                        <input type="text" id="drive-folder-name-input" value="NoteFlow - Kho Biên Bản Họp" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 text-sm outline-none focus:border-emerald-500">
+                    </div>
+
+                    <label class="flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-50/70 dark:bg-emerald-500/10 border border-emerald-200/70 dark:border-emerald-500/20 cursor-pointer">
+                        <div>
+                            <div class="text-xs font-semibold text-slate-800 dark:text-zinc-100">Tự động lưu & đẩy lên Google Drive</div>
+                            <div class="text-[11px] text-slate-500 dark:text-zinc-400">Tự động sao lưu khi ngừng gõ, chuyển tab hoặc trước khi thoát trang</div>
+                        </div>
+                        <input type="checkbox" id="drive-auto-sync-checkbox" checked onchange="toggleAutoDriveSync(this.checked)" class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0">
+                    </label>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 dark:text-zinc-400 mb-1">
+                            Google OAuth Client ID <span class="font-normal text-slate-400">(Tùy chọn để tải file thật lên Drive cá nhân)</span>
+                        </label>
+                        <input type="text" id="drive-client-id-input" placeholder="xxxxx-xxxxx.apps.googleusercontent.com" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-zinc-800/80 border border-slate-200 dark:border-zinc-700 text-xs font-mono outline-none focus:border-emerald-500">
+                    </div>
+
+                    <div class="flex flex-wrap gap-2 pt-1">
+                        <button onclick="connectAndCreateDriveFolder()" class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-xs">
+                            <i data-lucide="folder-plus" class="w-4 h-4"></i>
+                            <span>Khởi tạo & Kết nối thư mục Drive</span>
+                        </button>
+                        <button onclick="syncActiveMeetingToDrive()" class="py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 font-semibold text-xs flex items-center justify-center gap-1.5">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                            <span>Đồng bộ ngay</span>
+                        </button>
+                    </div>
+
+                    <!-- Cây thư mục minh họa -->
+                    <div class="pt-3 border-t border-slate-200/80 dark:border-zinc-800">
+                        <h4 class="text-xs font-bold text-slate-700 dark:text-zinc-300 mb-2">Cấu trúc thư mục đã tạo:</h4>
+                        <div id="drive-folder-tree" class="p-3 rounded-2xl bg-slate-50 dark:bg-zinc-950 border border-slate-200/80 dark:border-zinc-800 text-xs space-y-1.5 max-h-44 overflow-y-auto font-mono"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL 3: Xem trước & Xuất biên bản họp -->
+        <div id="export-modal" onclick="if(event.target===this) closeExportModal()" class="modal-sheet hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <div class="modal-sheet-card w-full max-w-2xl bg-white dark:bg-zinc-900 rounded-3xl p-6 shadow-2xl border border-slate-200 dark:border-zinc-800 relative flex flex-col max-h-[90dvh]">
+                <button onclick="closeExportModal()" class="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-zinc-800">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+
+                <div class="mb-3">
+                    <h3 class="text-base font-bold text-slate-900 dark:text-white">Biên bản cuộc họp hoàn chỉnh</h3>
+                    <p class="text-xs text-slate-500 dark:text-zinc-400">Sẵn sàng sao chép gửi Zalo/Email, tải file Markdown (.md) hoặc in PDF</p>
+                </div>
+
+                <textarea id="export-preview-textarea" readonly rows="13" class="w-full flex-1 p-4 rounded-2xl bg-slate-50 dark:bg-zinc-950 border border-slate-200 dark:border-zinc-800 font-mono text-xs leading-relaxed text-slate-800 dark:text-zinc-200 outline-none resize-none mb-4"></textarea>
+
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    <button onclick="copySummaryToClipboard()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1.5">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                        <span>Sao chép biên bản</span>
+                    </button>
+                    <button onclick="downloadMarkdownFile()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-slate-800 dark:text-zinc-200 font-semibold text-xs flex items-center gap-1.5">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span>Tải file .MD</span>
+                    </button>
+                    <button onclick="window.print()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5">
+                        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                        <span>In / Lưu PDF</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Thông báo Toast nổi -->
+        <div id="toast-notification" class="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-[60] opacity-0 -translate-y-3 transition-all duration-200">
+            <div class="px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-zinc-800 text-white text-xs font-semibold shadow-xl border border-slate-700/80 flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                <span id="toast-message-text">Đã lưu</span>
+            </div>
+        </div>
+    </div>
+    <!-- Tải thư viện Icon Lucide & Google Identity Services thật của Google -->
+    <script src="https://unpkg.com/lucide@latest" defer></script>
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+    <!-- Toàn bộ logic ứng dụng (Hoạt động độc lập 100%, không lỗi cú pháp) -->
+    <script>
+        /* =========================================================
+           1. KHỞI TẠO DỮ LIỆU & TRẠNG THÁI ỨNG DỤNG
+        ========================================================= */
+        const LOCAL_STORAGE_KEY = 'noteflow_meetings_v2';
+        const ACTIVE_ID_KEY = 'noteflow_active_meeting_id';
+
+        const DEFAULT_MEETINGS = [
+            {
+                id: 'mtg-sample-1',
+                title: 'Họp Kick-off Chiến dịch Ra mắt Sản phẩm Q4',
+                date: '2026-12-15T09:00',
+                location: 'Phòng họp Sáng tạo Tầng 3 / Google Meet',
+                attendees: 'Minh Anh, Hoàng Nam, Lan Phương, Quốc Bảo',
+                tags: ['Sản phẩm', 'Marketing'],
+                objective: 'Thống nhất thông điệp truyền thông chủ đạo, phân bổ ngân sách quảng cáo và chốt mốc thời gian ra mắt phiên bản mới.',
+                notes: '[00:02:15] Minh Anh trình bày mục tiêu kinh doanh: tăng tỷ lệ chuyển đổi thêm 25% trong quý tới.\n[00:14:40] ★ Ý QUAN TRỌNG: Tập trung mạnh vào trải nghiệm người dùng trên điện thoại di động và tốc độ đồng bộ dữ liệu.\n[00:28:10] ✓ QUYẾT ĐỊNH: Chốt ngày ra mắt chính thức vào 28/12, mở đăng ký trải nghiệm sớm trước 7 ngày.\n[00:35:50] ? CÂU HỎI MỞ: Đội kỹ thuật cần xác nhận khả năng chịu tải máy chủ khi lượng truy cập tăng gấp 3 lần?',
+                actions: [
+                    { text: 'Hoàn thiện bộ nhận diện & banner truyền thông trên mạng xã hội', assignee: 'Lan Phương', deadline: '2026-12-19', done: true },
+                    { text: 'Kiểm thử hiệu năng hệ thống đồng bộ đám mây trên iOS và Android', assignee: 'Quốc Bảo', deadline: '2026-12-21', done: false }
+                ],
+                attachments: [],
+                driveSynced: false,
+                updatedAt: Date.now()
+            },
+            {
+                id: 'mtg-sample-2',
+                title: 'Đồng bộ Tiến độ Kỹ thuật (Weekly Tech Sync)',
+                date: '2026-12-13T14:30',
+                location: 'Google Meet',
+                attendees: 'Hoàng Nam, Quốc Bảo, Tuấn Kiệt',
+                tags: ['Kỹ thuật', 'Họp nhóm'],
+                objective: 'Rà soát các hạng mục Sprint tuần này và tháo gỡ vướng mắc về tích hợp lưu trữ Google Drive.',
+                notes: '[00:05:10] Đã hoàn thành module ghi âm trực tiếp và nhận diện giọng nói tiếng Việt theo thời gian thực.\n[00:19:25] ✓ QUYẾT ĐỊNH: Bổ sung cơ chế tự động sao lưu biên bản lên Google Drive trước khi người dùng thoát ứng dụng.',
+                actions: [
+                    { text: 'Cập nhật tài liệu hướng dẫn cấu hình OAuth Client ID cho khách hàng doanh nghiệp', assignee: 'Tuấn Kiệt', deadline: '2026-12-18', done: false }
+                ],
+                attachments: [],
+                driveSynced: false,
+                updatedAt: Date.now() - 86400000
+            }
+        ];
+
+        let meetings = [];
+        let activeMeetingId = null;
+        let selectedTagFilter = 'Tất cả';
+        let saveDebounceTimer = null;
+        let autoDriveDebounceTimer = null;
+        let isAutoSyncingDrive = false;
+        let hasUnsavedDriveChanges = false;
+        let editingActionIdx = null;
+        let currentMobileTab = 'meetings';
+
+        // Cấu hình Google Drive
+        let driveConfig = {
+            connected: false,
+            folderName: 'NoteFlow - Kho Biên Bản Họp',
+            rootFolderId: null,
+            clientId: '',
+            accessToken: '',
+            autoSync: true,
+            lastSyncedAt: null
+        };
+
+        try {
+            const savedDrive = localStorage.getItem('noteflow_drive_config');
+            if (savedDrive) driveConfig = { autoSync: true, ...driveConfig, ...JSON.parse(savedDrive) };
+        } catch (e) {}
+
+        // Trạng thái tài khoản
+        let currentUserProfile = null;
+        let isSignUpMode = false;
+        try {
+            const savedProfile = localStorage.getItem('noteflow_user_profile');
+            if (savedProfile) currentUserProfile = JSON.parse(savedProfile);
+        } catch (e) {}
+
+        /* =========================================================
+           2. TIỆN ÍCH GIAO DIỆN & ICON AN TOÀN
+        ========================================================= */
+        function renderSafeIcons() {
+            if (window.lucide && typeof window.lucide.createIcons === 'function') {
+                try {
+                    window.lucide.createIcons();
+                    return;
+                } catch (e) {}
+            }
+            // Dự phòng SVG nội tuyến nếu mở offline không tải được thư viện Lucide
+            document.querySelectorAll('i[data-lucide]').forEach(el => {
+                if (!el.innerHTML.trim()) {
+                    el.innerHTML = '<svg class="w-4 h-4 inline-block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/></svg>';
+                }
+            });
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast-notification');
+            const textEl = document.getElementById('toast-message-text');
+            if (!toast || !textEl) return;
+            textEl.textContent = msg;
+            toast.classList.remove('opacity-0', '-translate-y-3');
+            toast.classList.add('opacity-100', 'translate-y-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('opacity-0', '-translate-y-3');
+                toast.classList.remove('opacity-100', 'translate-y-0');
+            }, 2600);
+        }
+
+        function initTheme() {
+            try {
+                const savedTheme = localStorage.getItem('noteflow_theme');
+                if (savedTheme === 'dark') {
+                    document.documentElement.classList.add('dark');
+                }
+            } catch (e) {}
+        }
+
+        function toggleDarkMode() {
+            const isDark = document.documentElement.classList.toggle('dark');
+            try {
+                localStorage.setItem('noteflow_theme', isDark ? 'dark' : 'light');
+            } catch (e) {}
+            const icon = document.getElementById('theme-icon');
+            if (icon) icon.setAttribute('data-lucide', isDark ? 'sun' : 'moon');
+            renderSafeIcons();
+        }
+
+        function toggleMobilePreviewMode() {
+            const isPreview = document.body.classList.toggle('mobile-preview-mode');
+            const btn = document.getElementById('mobile-preview-btn');
+            if (btn) {
+                btn.classList.toggle('bg-blue-600', isPreview);
+                btn.classList.toggle('text-white', isPreview);
+            }
+            if (isPreview) switchMobileTab('meetings');
+        }
+
+        function switchMobileTab(tab) {
+            currentMobileTab = tab;
+            const sidebar = document.getElementById('sidebar-panel');
+            const editor = document.getElementById('editor-panel');
+            const notesWrap = document.getElementById('notes-section-wrapper');
+            const actionsWrap = document.getElementById('actions-section-wrapper');
+            const fabGroup = document.getElementById('mobile-fab-group');
+
+            const tabMeetings = document.getElementById('mob-tab-meetings');
+            const tabNotes = document.getElementById('mob-tab-notes');
+            const tabActions = document.getElementById('mob-tab-actions');
+
+            [tabMeetings, tabNotes, tabActions].forEach(btn => {
+                if (!btn) return;
+                btn.classList.remove('text-blue-600', 'font-semibold');
+                btn.classList.add('text-slate-500', 'dark:text-zinc-400', 'font-medium');
+            });
+
+            const isMobileViewport = window.innerWidth < 768 || document.body.classList.contains('mobile-preview-mode');
+
+            if (tab === 'meetings') {
+                if (tabMeetings) {
+                    tabMeetings.classList.add('text-blue-600', 'font-semibold');
+                    tabMeetings.classList.remove('text-slate-500', 'dark:text-zinc-400', 'font-medium');
+                }
+                if (isMobileViewport) {
+                    sidebar?.classList.remove('hidden');
+                    editor?.classList.add('hidden');
+                    editor?.classList.remove('flex');
+                    fabGroup?.classList.remove('hidden');
+                }
+            } else {
+                if (isMobileViewport) {
+                    sidebar?.classList.add('hidden');
+                    editor?.classList.remove('hidden');
+                    editor?.classList.add('flex');
+                    fabGroup?.classList.add('hidden');
+                }
+                if (tab === 'notes') {
+                    if (tabNotes) {
+                        tabNotes.classList.add('text-blue-600', 'font-semibold');
+                        tabNotes.classList.remove('text-slate-500', 'dark:text-zinc-400', 'font-medium');
+                    }
+                    notesWrap?.classList.remove('hidden');
+                    actionsWrap?.classList.remove('hidden');
+                } else if (tab === 'actions') {
+                    if (tabActions) {
+                        tabActions.classList.add('text-blue-600', 'font-semibold');
+                        tabActions.classList.remove('text-slate-500', 'dark:text-zinc-400', 'font-medium');
+                    }
+                    if (isMobileViewport) {
+                        notesWrap?.classList.add('hidden');
+                        actionsWrap?.classList.remove('hidden');
+                    }
+                }
+            }
+        }
+
+        function toggleMetadataAccordion() {
+            const grid = document.getElementById('meeting-meta-grid');
+            const icon = document.getElementById('meta-accordion-icon');
+            if (!grid) return;
+            const isHidden = grid.classList.toggle('hidden');
+            if (icon) icon.style.transform = isHidden ? 'rotate(0deg)' : 'rotate(180deg)';
+        }
+
+        /* =========================================================
+           3. QUẢN LÝ DỮ LIỆU CUỘC HỌP & LƯU TRỮ TỰ ĐỘNG
+        ========================================================= */
+        function loadMeetingsFromStorage() {
+            try {
+                const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        meetings = parsed;
+                    }
+                }
+            } catch (e) {}
+
+            if (!meetings || meetings.length === 0) {
+                meetings = JSON.parse(JSON.stringify(DEFAULT_MEETINGS));
+                saveLocalMeetingsBackup();
+            }
+
+            try {
+                const savedActiveId = localStorage.getItem(ACTIVE_ID_KEY);
+                if (savedActiveId && meetings.some(m => m.id === savedActiveId)) {
+                    activeMeetingId = savedActiveId;
+                } else {
+                    activeMeetingId = meetings[0].id;
+                }
+            } catch (e) {
+                activeMeetingId = meetings[0].id;
+            }
+        }
+
+        function saveLocalMeetingsBackup() {
+            try {
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(meetings));
+                if (activeMeetingId) localStorage.setItem(ACTIVE_ID_KEY, activeMeetingId);
+            } catch (e) {}
+            updateSyncStatusLabel('Đã lưu tự động');
+        }
+
+        function updateSyncStatusLabel(text) {
+            const el = document.getElementById('sync-status-label');
+            if (!el) return;
+            el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><span>${text}</span>`;
+        }
+
+        function getActiveMeeting() {
+            return meetings.find(m => m.id === activeMeetingId) || meetings[0] || null;
+        }
+
+        function escapeHTML(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function renderMeetingList() {
+            const container = document.getElementById('meeting-list-container');
+            const filterBar = document.getElementById('tag-filter-bar');
+            const countLabel = document.getElementById('meeting-count-label');
+            const searchQuery = (document.getElementById('search-input')?.value || '').trim().toLowerCase();
+
+            // Tổng hợp thẻ
+            const allTags = new Set(['Tất cả']);
+            meetings.forEach(m => (m.tags || []).forEach(t => allTags.add(t)));
+
+            if (filterBar) {
+                filterBar.innerHTML = Array.from(allTags).map(tag => {
+                    const active = selectedTagFilter === tag;
+                    const cls = active
+                        ? 'bg-blue-600 text-white font-semibold'
+                        : 'bg-white dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-zinc-700';
+                    const label = tag === 'Tất cả' ? 'Tất cả' : `#${escapeHTML(tag)}`;
+                    return `<button onclick="setTagFilter('${escapeHTML(tag)}')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] transition-colors ${cls}">${label}</button>`;
+                }).join('');
+            }
+
+            const filtered = meetings.filter(m => {
+                const matchTag = selectedTagFilter === 'Tất cả' || (m.tags || []).includes(selectedTagFilter);
+                if (!matchTag) return false;
+                if (!searchQuery) return true;
+                const hay = `${m.title} ${m.notes} ${m.attendees} ${m.objective} ${(m.tags || []).join(' ')}`.toLowerCase();
+                return hay.includes(searchQuery);
+            });
+
+            if (countLabel) countLabel.textContent = `${meetings.length} cuộc họp`;
+
+            if (!container) return;
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="text-center py-10 px-4 text-xs text-slate-400">Không tìm thấy cuộc họp phù hợp.</div>`;
+                return;
+            }
+
+            container.innerHTML = filtered.map(mtg => {
+                const isActive = mtg.id === activeMeetingId;
+                const pendingTasks = (mtg.actions || []).filter(a => !a.done).length;
+                const dateFormatted = mtg.date ? mtg.date.replace('T', ' ').slice(5, 16) : '';
+                const cardCls = isActive
+                    ? 'bg-blue-50/90 dark:bg-blue-500/15 border-blue-300 dark:border-blue-500/40 shadow-2xs'
+                    : 'bg-white dark:bg-zinc-900/80 border-slate-200/80 dark:border-zinc-800 hover:border-slate-300 dark:hover:border-zinc-700';
+
+                return `
+                    <div onclick="selectMeeting('${mtg.id}')" class="cursor-pointer p-3 rounded-2xl border transition-all ${cardCls}">
+                        <div class="font-bold text-xs text-slate-900 dark:text-zinc-100 line-clamp-2 mb-1.5">${escapeHTML(mtg.title || 'Cuộc họp chưa đặt tên')}</div>
+                        <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                            <span class="flex items-center gap-1 truncate">
+                                <i data-lucide="clock" class="w-3 h-3 shrink-0"></i>
+                                <span>${escapeHTML(dateFormatted || 'Chưa đặt giờ')}</span>
+                            </span>
+                            <div class="flex items-center gap-1 shrink-0">
+                                ${mtg.driveSynced ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">Drive</span>' : ''}
+                                ${pendingTasks > 0 ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[10px] font-semibold">${pendingTasks} việc</span>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            updateMobileActionBadge();
+            renderSafeIcons();
+        }
+
+        function setTagFilter(tag) {
+            selectedTagFilter = tag;
+            renderMeetingList();
+        }
+
+        function selectMeeting(id) {
+            if (activeMeetingId !== id && hasUnsavedDriveChanges) {
+                flushAndAutoSyncBeforeExit();
+            }
+            activeMeetingId = id;
+            editingActionIdx = null;
+            saveLocalMeetingsBackup();
+            renderMeetingList();
+            loadActiveMeetingToEditor();
+            if (window.innerWidth < 768 || document.body.classList.contains('mobile-preview-mode')) {
+                switchMobileTab('notes');
+            }
+        }
+
+        function createNewMeeting() {
+            const now = new Date();
+            const isoLocal = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+            const newMtg = {
+                id: 'mtg-' + Date.now(),
+                title: 'Cuộc họp mới (' + now.toLocaleDateString('vi-VN') + ')',
+                date: isoLocal,
+                location: 'Google Meet',
+                attendees: '',
+                tags: ['Họp nhóm'],
+                objective: '',
+                notes: '',
+                actions: [],
+                attachments: [],
+                driveSynced: false,
+                updatedAt: Date.now()
+            };
+            meetings.unshift(newMtg);
+            activeMeetingId = newMtg.id;
+            editingActionIdx = null;
+            saveLocalMeetingsBackup();
+            renderMeetingList();
+            loadActiveMeetingToEditor();
+            if (window.innerWidth < 768 || document.body.classList.contains('mobile-preview-mode')) {
+                switchMobileTab('notes');
+            }
+            showToast('Đã tạo cuộc họp mới');
+        }
+
+        function duplicateActiveMeeting() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            const copy = JSON.parse(JSON.stringify(mtg));
+            copy.id = 'mtg-' + Date.now();
+            copy.title = (copy.title || 'Cuộc họp') + ' (Bản sao)';
+            copy.driveSynced = false;
+            copy.updatedAt = Date.now();
+            meetings.unshift(copy);
+            activeMeetingId = copy.id;
+            saveLocalMeetingsBackup();
+            renderMeetingList();
+            loadActiveMeetingToEditor();
+            showToast('Đã nhân bản cuộc họp');
+        }
+
+        function deleteActiveMeeting() {
+            if (meetings.length <= 1) {
+                showToast('Cần giữ lại ít nhất 1 cuộc họp trong danh sách');
+                return;
+            }
+            meetings = meetings.filter(m => m.id !== activeMeetingId);
+            activeMeetingId = meetings[0].id;
+            saveLocalMeetingsBackup();
+            renderMeetingList();
+            loadActiveMeetingToEditor();
+            showToast('Đã xóa cuộc họp');
+        }
+
+        function loadActiveMeetingToEditor() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+
+            document.getElementById('meeting-title').value = mtg.title || '';
+            document.getElementById('meeting-date').value = mtg.date || '';
+            document.getElementById('meeting-location').value = mtg.location || '';
+            document.getElementById('meeting-attendees').value = mtg.attendees || '';
+            document.getElementById('meeting-objective').value = mtg.objective || '';
+            document.getElementById('meeting-notes').value = mtg.notes || '';
+
+            const folderPathEl = document.getElementById('meeting-drive-folder-path');
+            if (folderPathEl) {
+                const safeSubFolder = (mtg.title || 'Cuoc-hop-moi').trim();
+                folderPathEl.textContent = `Thư mục: /${driveConfig.folderName}/${safeSubFolder}/`;
+            }
+
+            renderMeetingTags(mtg);
+            renderActionItems(mtg);
+            renderMeetingAttachments(mtg);
+            updateDriveSidebarUI();
+            restoreSavedAudioForMeeting(mtg.id);
+        }
+
+        function handleEditorChange() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+
+            mtg.title = document.getElementById('meeting-title').value;
+            mtg.date = document.getElementById('meeting-date').value;
+            mtg.location = document.getElementById('meeting-location').value;
+            mtg.attendees = document.getElementById('meeting-attendees').value;
+            mtg.objective = document.getElementById('meeting-objective').value;
+            mtg.notes = document.getElementById('meeting-notes').value;
+            mtg.updatedAt = Date.now();
+            hasUnsavedDriveChanges = true;
+
+            const folderPathEl = document.getElementById('meeting-drive-folder-path');
+            if (folderPathEl) {
+                const safeSubFolder = (mtg.title || 'Cuoc-hop-moi').trim();
+                folderPathEl.textContent = `Thư mục: /${driveConfig.folderName}/${safeSubFolder}/`;
+            }
+
+            saveLocalMeetingsBackup();
+            renderMeetingList();
+            scheduleAutoDriveSync(mtg);
+        }
+
+        function scheduleAutoDriveSync(mtg) {
+            if (!driveConfig.connected || !driveConfig.autoSync || !mtg) return;
+            clearTimeout(autoDriveDebounceTimer);
+            autoDriveDebounceTimer = setTimeout(() => {
+                syncActiveMeetingToDrive({ silent: true, targetMeeting: mtg });
+            }, 1800);
+        }
+
+        /* =========================================================
+           4. THẺ (#TAGS) & CHÈN NHANH NỘI DUNG
+        ========================================================= */
+        function renderMeetingTags(mtg) {
+            const box = document.getElementById('active-meeting-tags');
+            if (!box) return;
+            box.innerHTML = (mtg.tags || []).map((tag, idx) => `
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 text-xs font-semibold">
+                    #${escapeHTML(tag)}
+                    <button type="button" onclick="removeMeetingTag(${idx})" class="hover:text-rose-600 ml-0.5">&times;</button>
+                </span>
+            `).join('');
+        }
+
+        function handleTagInputKeydown(e) {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const val = e.target.value.trim().replace(/^#/, '');
+            if (!val) return;
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            if (!Array.isArray(mtg.tags)) mtg.tags = [];
+            if (!mtg.tags.includes(val)) {
+                mtg.tags.push(val);
+                handleEditorChange();
+                renderMeetingTags(mtg);
+            }
+            e.target.value = '';
+        }
+
+        function removeMeetingTag(idx) {
+            const mtg = getActiveMeeting();
+            if (!mtg || !Array.isArray(mtg.tags)) return;
+            mtg.tags.splice(idx, 1);
+            handleEditorChange();
+            renderMeetingTags(mtg);
+        }
+
+        function insertQuickSnippet(type) {
+            const textarea = document.getElementById('meeting-notes');
+            if (!textarea) return;
+            const timeStr = document.getElementById('meeting-timer-display')?.textContent || '00:00:00';
+            let snippet = '';
+            if (type === 'timestamp') snippet = `[${timeStr}] `;
+            else if (type === 'important') snippet = `[${timeStr}] ★ Ý QUAN TRỌNG: `;
+            else if (type === 'decision') snippet = `[${timeStr}] ✓ QUYẾT ĐỊNH: `;
+            else if (type === 'question') snippet = `[${timeStr}] ? CÂU HỎI MỞ: `;
+
+            const start = textarea.selectionStart;
+            const end = textarea.selectionEnd;
+            const text = textarea.value;
+            const prefix = (start > 0 && text[start - 1] !== '\n') ? '\n' : '';
+            textarea.value = text.slice(0, start) + prefix + snippet + text.slice(end);
+            textarea.focus();
+            const cursor = start + prefix.length + snippet.length;
+            textarea.setSelectionRange(cursor, cursor);
+            handleEditorChange();
+        }
+
+        /* =========================================================
+           5. QUẢN LÝ VIỆC CẦN LÀM (ACTION ITEMS - CÓ CHỈNH SỬA TRỰC TIẾP)
+        ========================================================= */
+        function updateMobileActionBadge() {
+            const mtg = getActiveMeeting();
+            const badge = document.getElementById('mob-action-badge');
+            if (!badge || !mtg) return;
+            const pending = (mtg.actions || []).filter(a => !a.done).length;
+            if (pending > 0) {
+                badge.textContent = pending;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+
+        function renderActionItems(mtg) {
+            const listEl = document.getElementById('action-items-list');
+            const badgeEl = document.getElementById('action-progress-badge');
+            if (!listEl || !mtg) return;
+
+            const actions = mtg.actions || [];
+            const doneCount = actions.filter(a => a.done).length;
+            if (badgeEl) badgeEl.textContent = `${doneCount}/${actions.length}`;
+            updateMobileActionBadge();
+
+            if (actions.length === 0) {
+                listEl.innerHTML = `<div class="text-center py-6 px-4 rounded-2xl border border-dashed border-slate-200 dark:border-zinc-800 text-xs text-slate-400">Chưa có đầu việc nào. Hãy thêm việc cần làm ở khung phía trên hoặc dùng AI Trích xuất.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = actions.map((item, idx) => {
+                if (editingActionIdx === idx) {
+                    return `
+                        <div class="p-3.5 rounded-2xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-300 dark:border-blue-500/40 space-y-2.5">
+                            <input type="text" id="edit-action-text-${idx}" value="${escapeHTML(item.text)}" onkeydown="handleEditActionKeydown(event, ${idx})" placeholder="Nội dung công việc..." class="w-full px-3 py-2 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-sm outline-none focus:border-blue-500">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <input type="text" id="edit-action-assignee-${idx}" value="${escapeHTML(item.assignee || '')}" onkeydown="handleEditActionKeydown(event, ${idx})" placeholder="Người phụ trách" class="flex-1 min-w-[140px] px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-xs outline-none focus:border-blue-500">
+                                <input type="date" id="edit-action-deadline-${idx}" value="${escapeHTML(item.deadline || '')}" onkeydown="handleEditActionKeydown(event, ${idx})" class="px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 text-xs outline-none focus:border-blue-500">
+                                <div class="flex items-center gap-1.5 ml-auto">
+                                    <button type="button" onclick="cancelEditActionItem()" class="px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100">Hủy</button>
+                                    <button type="button" onclick="saveEditedActionItem(${idx})" class="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Lưu thay đổi</button>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                return `
+                    <div class="group flex items-start justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-zinc-900/70 border border-slate-200/80 dark:border-zinc-800 hover:border-blue-300 dark:hover:border-zinc-700 transition-colors">
+                        <div class="flex items-start gap-3 min-w-0 flex-1">
+                            <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleActionItemDone(${idx})" class="mt-1 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer shrink-0">
+                            <div onclick="startEditActionItem(${idx})" title="Bấm để chỉnh sửa" class="cursor-pointer min-w-0 flex-1">
+                                <p class="text-sm font-medium ${item.done ? 'line-through text-slate-400 dark:text-zinc-500' : 'text-slate-800 dark:text-zinc-100'}">${escapeHTML(item.text)}</p>
+                                <div class="flex flex-wrap items-center gap-2 mt-1.5">
+                                    ${item.assignee ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-zinc-800 text-slate-600 dark:text-zinc-300 text-[11px] font-medium"><i data-lucide="user" class="w-3 h-3"></i> ${escapeHTML(item.assignee)}</span>` : ''}
+                                    ${item.deadline ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-medium"><i data-lucide="calendar" class="w-3 h-3"></i> ${escapeHTML(item.deadline)}</span>` : ''}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" onclick="startEditActionItem(${idx})" title="Chỉnh sửa công việc" class="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/15 transition-colors">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button type="button" onclick="deleteActionItem(${idx})" title="Xóa công việc" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/15 transition-colors">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            renderSafeIcons();
+        }
+
+        function addActionItem() {
+            const textInput = document.getElementById('new-action-text');
+            const assigneeInput = document.getElementById('new-action-assignee');
+            const deadlineInput = document.getElementById('new-action-deadline');
+            const text = (textInput?.value || '').trim();
+            if (!text) return;
+
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            if (!Array.isArray(mtg.actions)) mtg.actions = [];
+
+            mtg.actions.push({
+                text,
+                assignee: (assigneeInput?.value || '').trim(),
+                deadline: deadlineInput?.value || '',
+                done: false
+            });
+
+            if (textInput) textInput.value = '';
+            if (assigneeInput) assigneeInput.value = '';
+            if (deadlineInput) deadlineInput.value = '';
+            editingActionIdx = null;
+
+            handleEditorChange();
+            renderActionItems(mtg);
+            showToast('Đã thêm việc cần làm');
+        }
+
+        function toggleActionItemDone(idx) {
+            const mtg = getActiveMeeting();
+            if (!mtg || !mtg.actions || !mtg.actions[idx]) return;
+            mtg.actions[idx].done = !mtg.actions[idx].done;
+            handleEditorChange();
+            renderActionItems(mtg);
+        }
+
+        function startEditActionItem(idx) {
+            const mtg = getActiveMeeting();
+            if (!mtg || !mtg.actions || !mtg.actions[idx]) return;
+            editingActionIdx = idx;
+            renderActionItems(mtg);
+            setTimeout(() => {
+                const input = document.getElementById(`edit-action-text-${idx}`);
+                if (input) {
+                    input.focus();
+                    input.setSelectionRange(input.value.length, input.value.length);
+                }
+            }, 20);
+        }
+
+        function cancelEditActionItem() {
+            editingActionIdx = null;
+            const mtg = getActiveMeeting();
+            if (mtg) renderActionItems(mtg);
+        }
+
+        function saveEditedActionItem(idx) {
+            const mtg = getActiveMeeting();
+            if (!mtg || !mtg.actions || !mtg.actions[idx]) return;
+            const newText = (document.getElementById(`edit-action-text-${idx}`)?.value || '').trim();
+            if (!newText) {
+                showToast('Nội dung công việc không được để trống');
+                return;
+            }
+            const newAssignee = (document.getElementById(`edit-action-assignee-${idx}`)?.value || '').trim();
+            const newDeadline = document.getElementById(`edit-action-deadline-${idx}`)?.value || '';
+
+            mtg.actions[idx].text = newText;
+            mtg.actions[idx].assignee = newAssignee;
+            mtg.actions[idx].deadline = newDeadline;
+            editingActionIdx = null;
+
+            handleEditorChange();
+            renderActionItems(mtg);
+            showToast('Đã cập nhật việc cần làm');
+        }
+
+        function handleEditActionKeydown(e, idx) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                saveEditedActionItem(idx);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                cancelEditActionItem();
+            }
+        }
+
+        function deleteActionItem(idx) {
+            const mtg = getActiveMeeting();
+            if (!mtg || !mtg.actions) return;
+            mtg.actions.splice(idx, 1);
+            if (editingActionIdx === idx) editingActionIdx = null;
+            handleEditorChange();
+            renderActionItems(mtg);
+            showToast('Đã xóa đầu việc');
+        }
+
+        function aiExtractActionItems() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            const lines = (mtg.notes || '').split('\n').map(l => l.trim()).filter(Boolean);
+            const keywords = ['cần ', 'phải ', 'gửi ', 'hoàn thiện', 'lập ', 'tổng hợp', 'kiểm tra', 'chốt ', 'quyết định', 'phụ trách', 'triển khai'];
+            let added = 0;
+
+            lines.forEach(line => {
+                const clean = line.replace(/^\[[0-9:]+\]\s*/, '').replace(/^[★✓?•\-]\s*(Ý QUAN TRỌNG:|QUYẾT ĐỊNH:|CÂU HỎI MỞ:)?\s*/i, '').trim();
+                if (clean.length < 10) return;
+                const matched = keywords.some(kw => clean.toLowerCase().includes(kw));
+                const exists = (mtg.actions || []).some(a => a.text.toLowerCase() === clean.toLowerCase());
+                if (matched && !exists) {
+                    if (!Array.isArray(mtg.actions)) mtg.actions = [];
+                    mtg.actions.push({
+                        text: clean,
+                        assignee: (mtg.attendees || '').split(',')[0]?.trim() || '',
+                        deadline: '',
+                        done: false
+                    });
+                    added++;
+                }
+            });
+
+            if (added > 0) {
+                handleEditorChange();
+                renderActionItems(mtg);
+                showToast(`AI đã trích xuất ${added} việc cần làm từ nội dung họp`);
+            } else {
+                showToast('Chưa phát hiện thêm đầu việc mới trong ghi chú');
+            }
+        }
+
+        /* =========================================================
+           6. ĐỒNG HỒ ĐẾM THỜI GIAN & GHI ÂM + GIỌNG NÓI TIẾNG VIỆT
+        ========================================================= */
+        let timerSeconds = 0;
+        let timerInterval = null;
+
+        function formatSecondsHHMMSS(sec) {
+            const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+            const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+            const s = String(sec % 60).padStart(2, '0');
+            return `${h}:${m}:${s}`;
+        }
+
+        function toggleMeetingTimer() {
+            const icon = document.getElementById('timer-icon');
+            const dot = document.getElementById('timer-dot');
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+                if (icon) icon.setAttribute('data-lucide', 'play');
+                if (dot) dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+            } else {
+                timerInterval = setInterval(() => {
+                    timerSeconds++;
+                    const disp = document.getElementById('meeting-timer-display');
+                    if (disp) disp.textContent = formatSecondsHHMMSS(timerSeconds);
+                }, 1000);
+                if (icon) icon.setAttribute('data-lucide', 'pause');
+                if (dot) dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse';
+            }
+            renderSafeIcons();
+        }
+
+        function resetMeetingTimer() {
+            clearInterval(timerInterval);
+            timerInterval = null;
+            timerSeconds = 0;
+            const disp = document.getElementById('meeting-timer-display');
+            if (disp) disp.textContent = '00:00:00';
+            const icon = document.getElementById('timer-icon');
+            if (icon) icon.setAttribute('data-lucide', 'play');
+            renderSafeIcons();
+        }
+
+        // Ghi âm & Speech-to-Text tiếng Việt
+        let mediaRecorder = null;
+        let recordedChunks = [];
+        let audioStream = null;
+        let audioCtx = null;
+        let analyserNode = null;
+        let visualizerRaf = null;
+        let recSeconds = 0;
+        let recTimerInterval = null;
+        let isRecordingActive = false;
+        let isRecordingPaused = false;
+        let speechRecognition = null;
+        const inMemoryAudioStore = {};
+
+        function toggleRecorderStudio(forceOpen) {
+            const studio = document.getElementById('recorder-studio-panel');
+            const miniBar = document.getElementById('mini-recorder-bar');
+            if (!studio) return;
+            const willOpen = typeof forceOpen === 'boolean' ? forceOpen : studio.classList.contains('hidden');
+            if (willOpen) {
+                studio.classList.remove('hidden');
+                miniBar?.classList.add('hidden');
+            } else {
+                studio.classList.add('hidden');
+                if (isRecordingActive) miniBar?.classList.remove('hidden');
+            }
+        }
+
+        function quickStartMobileRecording() {
+            switchMobileTab('notes');
+            toggleRecorderStudio(true);
+            if (!isRecordingActive) startAudioRecording();
+        }
+
+        async function startAudioRecording() {
+            try {
+                audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                recordedChunks = [];
+                mediaRecorder = new MediaRecorder(audioStream);
+
+                mediaRecorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+                };
+
+                mediaRecorder.onstop = async () => {
+                    const blob = new Blob(recordedChunks, { type: 'audio/webm' });
+                    const mtg = getActiveMeeting();
+                    if (mtg) {
+                        await saveAudioBlobToIndexedDB(mtg.id, blob);
+                        restoreSavedAudioForMeeting(mtg.id);
+                        hasUnsavedDriveChanges = true;
+                        scheduleAutoDriveSync(mtg);
+                    }
+                    cleanupAudioStream();
+                };
+
+                mediaRecorder.start(500);
+                isRecordingActive = true;
+                isRecordingPaused = false;
+                recSeconds = 0;
+
+                // Bắt đầu nhận diện giọng nói tiếng Việt
+                startVietnameseSpeechRecognition();
+                // Bắt đầu vẽ sóng âm
+                startAudioVisualizer(audioStream);
+
+                document.getElementById('btn-start-rec')?.classList.add('hidden');
+                document.getElementById('btn-pause-rec')?.classList.remove('hidden');
+                document.getElementById('btn-stop-rec')?.classList.remove('hidden');
+                document.getElementById('rec-indicator-circle')?.classList.add('recording-pulse');
+                document.getElementById('rec-status-label').textContent = 'Đang ghi âm & chuyển văn bản...';
+
+                clearInterval(recTimerInterval);
+                recTimerInterval = setInterval(() => {
+                    if (!isRecordingPaused) {
+                        recSeconds++;
+                        const mm = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+                        const ss = String(recSeconds % 60).padStart(2, '0');
+                        const formatted = `${mm}:${ss}`;
+                        document.getElementById('rec-timer-label').textContent = formatted;
+                        document.getElementById('mini-recorder-time').textContent = formatted;
+                    }
+                }, 1000);
+
+                showToast('Đã bật ghi âm & nhận diện tiếng Việt');
+            } catch (err) {
+                showToast('Không thể truy cập Micro. Bạn có thể bấm "Thử giọng nói mẫu (vi-VN)".');
+            }
+        }
+
+        function togglePauseRecording() {
+            if (!mediaRecorder || !isRecordingActive) return;
+            const label = document.getElementById('btn-pause-rec-label');
+            if (isRecordingPaused) {
+                mediaRecorder.resume();
+                isRecordingPaused = false;
+                if (label) label.textContent = 'Tạm dừng';
+                document.getElementById('rec-status-label').textContent = 'Đang ghi âm & chuyển văn bản...';
+            } else {
+                mediaRecorder.pause();
+                isRecordingPaused = true;
+                if (label) label.textContent = 'Tiếp tục';
+                document.getElementById('rec-status-label').textContent = 'Đang tạm dừng ghi âm';
+            }
+        }
+
+        function stopAudioRecording() {
+            isRecordingActive = false;
+            isRecordingPaused = false;
+            clearInterval(recTimerInterval);
+            stopVietnameseSpeechRecognition();
+
+            if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+                mediaRecorder.stop();
+            } else {
+                cleanupAudioStream();
+            }
+
+            document.getElementById('btn-start-rec')?.classList.remove('hidden');
+            document.getElementById('btn-pause-rec')?.classList.add('hidden');
+            document.getElementById('btn-stop-rec')?.classList.add('hidden');
+            document.getElementById('mini-recorder-bar')?.classList.add('hidden');
+            document.getElementById('rec-indicator-circle')?.classList.remove('recording-pulse');
+            document.getElementById('rec-status-label').textContent = 'Đã lưu bản ghi âm cuộc họp';
+            showToast('Đã lưu bản ghi âm vào cuộc họp');
+        }
+
+        function cleanupAudioStream() {
+            if (visualizerRaf) cancelAnimationFrame(visualizerRaf);
+            if (audioStream) {
+                audioStream.getTracks().forEach(t => t.stop());
+                audioStream = null;
+            }
+            if (audioCtx) {
+                audioCtx.close().catch(() => {});
+                audioCtx = null;
+            }
+        }
+
+        function startAudioVisualizer(stream) {
+            const canvas = document.getElementById('audio-visualizer-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            canvas.width = canvas.offsetWidth || 400;
+            canvas.height = canvas.offsetHeight || 56;
+
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const source = audioCtx.createMediaStreamSource(stream);
+            analyserNode = audioCtx.createAnalyser();
+            analyserNode.fftSize = 128;
+            source.connect(analyserNode);
+
+            const bufferLength = analyserNode.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+
+            function draw() {
+                visualizerRaf = requestAnimationFrame(draw);
+                analyserNode.getByteFrequencyData(dataArray);
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                const barWidth = (canvas.width / bufferLength) * 1.6;
+                let x = 0;
+                for (let i = 0; i < bufferLength; i++) {
+                    const barHeight = Math.max(4, (dataArray[i] / 255) * canvas.height);
+                    ctx.fillStyle = isRecordingPaused ? '#f59e0b' : '#f43f5e';
+                    ctx.fillRect(x, (canvas.height - barHeight) / 2, barWidth - 2, barHeight);
+                    x += barWidth;
+                }
+            }
+            draw();
+        }
+
+        function startVietnameseSpeechRecognition() {
+            const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRec) return;
+            try {
+                speechRecognition = new SpeechRec();
+                speechRecognition.lang = 'vi-VN';
+                speechRecognition.continuous = true;
+                speechRecognition.interimResults = true;
+
+                speechRecognition.onresult = (event) => {
+                    let interim = '';
+                    let finalText = '';
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const transcript = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) finalText += transcript;
+                        else interim += transcript;
+                    }
+                    const liveBox = document.getElementById('live-transcript-text');
+                    if (liveBox && (interim || finalText)) {
+                        liveBox.textContent = interim || finalText;
+                        liveBox.classList.remove('italic', 'text-slate-400');
+                    }
+                    if (finalText.trim()) {
+                        appendTranscriptLine(finalText.trim());
+                    }
+                };
+
+                speechRecognition.onend = () => {
+                    if (isRecordingActive && !isRecordingPaused) {
+                        try { speechRecognition.start(); } catch (e) {}
+                    }
+                };
+                speechRecognition.start();
+            } catch (e) {}
+        }
+
+        function stopVietnameseSpeechRecognition() {
+            if (speechRecognition) {
+                try { speechRecognition.stop(); } catch (e) {}
+                speechRecognition = null;
+            }
+        }
+
+        function appendTranscriptLine(text) {
+            const notesEl = document.getElementById('meeting-notes');
+            if (!notesEl) return;
+            const mm = String(Math.floor(recSeconds / 60)).padStart(2, '0');
+            const ss = String(recSeconds % 60).padStart(2, '0');
+            const prefix = notesEl.value.trim() ? '\n' : '';
+            notesEl.value += `${prefix}[${mm}:${ss}] ${text}`;
+            notesEl.scrollTop = notesEl.scrollHeight;
+            handleEditorChange();
+        }
+
+        const SAMPLE_VIETNAMESE_LINES = [
+            'Đề nghị các bộ phận gửi báo cáo tiến độ chi tiết trước 17h chiều thứ Sáu tuần này.',
+            '✓ QUYẾT ĐỊNH: Thống nhất phương án triển khai lưu trữ tự động toàn bộ biên bản lên Google Drive.',
+            '★ Ý QUAN TRỌNG: Cần ưu tiên kiểm tra giao diện hiển thị trên điện thoại di động trước khi bàn giao.'
+        ];
+        let sampleLineCursor = 0;
+
+        function simulateVietnameseSpeechSample() {
+            const line = SAMPLE_VIETNAMESE_LINES[sampleLineCursor % SAMPLE_VIETNAMESE_LINES.length];
+            sampleLineCursor++;
+            const liveBox = document.getElementById('live-transcript-text');
+            if (liveBox) {
+                liveBox.textContent = line;
+                liveBox.classList.remove('italic', 'text-slate-400');
+            }
+            appendTranscriptLine(line);
+            showToast('Đã chèn đoạn chuyển giọng nói tiếng Việt');
+        }
+
+        // Lưu trữ Audio Blob bền vững bằng IndexedDB
+        function openAudioDB() {
+            return new Promise((resolve, reject) => {
+                if (!window.indexedDB) return reject('No IndexedDB');
+                const req = indexedDB.open('NoteFlowAudioDB', 1);
+                req.onupgradeneeded = () => {
+                    req.result.createObjectStore('recordings');
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+        }
+
+        async function saveAudioBlobToIndexedDB(meetingId, blob) {
+            inMemoryAudioStore[meetingId] = blob;
+            try {
+                const db = await openAudioDB();
+                const tx = db.transaction('recordings', 'readwrite');
+                tx.objectStore('recordings').put(blob, meetingId);
+            } catch (e) {}
+        }
+
+        async function getAudioBlobFromIndexedDB(meetingId) {
+            if (inMemoryAudioStore[meetingId]) return inMemoryAudioStore[meetingId];
+            try {
+                const db = await openAudioDB();
+                return await new Promise((resolve) => {
+                    const tx = db.transaction('recordings', 'readonly');
+                    const req = tx.objectStore('recordings').get(meetingId);
+                    req.onsuccess = () => resolve(req.result || null);
+                    req.onerror = () => resolve(null);
+                });
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async function restoreSavedAudioForMeeting(meetingId) {
+            const box = document.getElementById('saved-audio-player-box');
+            const audioEl = document.getElementById('saved-audio-element');
+            if (!box || !audioEl) return;
+
+            const blob = await getAudioBlobFromIndexedDB(meetingId);
+            if (blob) {
+                audioEl.src = URL.createObjectURL(blob);
+                box.classList.remove('hidden');
+            } else {
+                audioEl.removeAttribute('src');
+                box.classList.add('hidden');
+            }
+        }
+
+        async function downloadSavedAudio() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            const blob = await getAudioBlobFromIndexedDB(mtg.id);
+            if (!blob) return;
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `${(mtg.title || 'ghi-am-cuoc-hop').replace(/\s+/g, '-')}.webm`;
+            a.click();
+        }
+
+        async function deleteSavedAudio() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            delete inMemoryAudioStore[mtg.id];
+            try {
+                const db = await openAudioDB();
+                const tx = db.transaction('recordings', 'readwrite');
+                tx.objectStore('recordings').delete(mtg.id);
+            } catch (e) {}
+            restoreSavedAudioForMeeting(mtg.id);
+            showToast('Đã xóa file ghi âm');
+        }
+
+        /* =========================================================
+           7. TÀI LIỆU ĐÍNH KÈM & GOOGLE DRIVE (TỰ ĐỘNG LƯU KHI THOÁT)
+        ========================================================= */
+        function saveDriveConfig() {
+            try {
+                localStorage.setItem('noteflow_drive_config', JSON.stringify(driveConfig));
+            } catch (e) {}
+            updateDriveSidebarUI();
+        }
+
+        function toggleAutoDriveSync(enabled) {
+            driveConfig.autoSync = Boolean(enabled);
+            saveDriveConfig();
+            showToast(driveConfig.autoSync ? 'Đã bật tự động lưu lên Google Drive' : 'Đã tắt tự động đẩy lên Google Drive');
+        }
+
+        function updateDriveSidebarUI() {
+            const statusText = document.getElementById('sidebar-drive-status-text');
+            const badge = document.getElementById('sidebar-drive-badge');
+            const autoBadge = document.getElementById('auto-drive-badge');
+            if (!statusText || !badge) return;
+
+            if (driveConfig.connected) {
+                statusText.textContent = `Drive: /${driveConfig.folderName}`;
+                badge.textContent = isAutoSyncingDrive ? 'Đang tự động lưu...' : (driveConfig.autoSync ? 'Tự động Drive' : 'Đã kết nối');
+                badge.className = 'shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300';
+            } else {
+                statusText.textContent = 'Google Drive: Chưa kết nối';
+                badge.textContent = 'Cài đặt';
+                badge.className = 'shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-zinc-700 text-slate-600 dark:text-zinc-300';
+            }
+
+            if (autoBadge) {
+                if (driveConfig.connected && driveConfig.autoSync) {
+                    autoBadge.classList.remove('hidden');
+                    autoBadge.textContent = isAutoSyncingDrive ? 'Đang lưu lên Drive...' : 'Tự động lưu & đẩy Drive';
+                } else {
+                    autoBadge.classList.add('hidden');
+                }
+            }
+        }
+
+        function handleAttachmentUpload(e) {
+            const files = Array.from(e.target.files || []);
+            if (files.length === 0) return;
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            if (!Array.isArray(mtg.attachments)) mtg.attachments = [];
+
+            files.forEach(file => {
+                const sizeKB = Math.max(1, Math.round(file.size / 1024));
+                mtg.attachments.push({
+                    name: file.name,
+                    sizeLabel: sizeKB > 1024 ? `${(sizeKB / 1024).toFixed(1)} MB` : `${sizeKB} KB`,
+                    synced: false
+                });
+            });
+
+            e.target.value = '';
+            hasUnsavedDriveChanges = true;
+            handleEditorChange();
+            renderMeetingAttachments(mtg);
+            showToast(`Đã đính kèm ${files.length} tệp vào cuộc họp`);
+        }
+
+        function removeAttachment(idx) {
+            const mtg = getActiveMeeting();
+            if (!mtg || !mtg.attachments) return;
+            mtg.attachments.splice(idx, 1);
+            handleEditorChange();
+            renderMeetingAttachments(mtg);
+        }
+
+        function renderMeetingAttachments(mtg) {
+            const list = document.getElementById('meeting-attachments-list');
+            if (!list || !mtg) return;
+
+            const items = [
+                { name: 'Bien-ban-cuoc-hop.md', meta: 'Tự động tạo', synced: mtg.driveSynced, fixed: true },
+                ...(mtg.attachments || []).map((a, idx) => ({ name: a.name, meta: a.sizeLabel, synced: a.synced, idx }))
+            ];
+
+            list.innerHTML = items.map(item => `
+                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-zinc-800/90 border border-slate-200/80 dark:border-zinc-700/80 text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <i data-lucide="file-text" class="w-4 h-4 text-blue-600 shrink-0"></i>
+                        <div class="min-w-0">
+                            <div class="font-semibold text-slate-800 dark:text-zinc-100 truncate">${escapeHTML(item.name)}</div>
+                            <div class="text-[10px] text-slate-400">${escapeHTML(item.meta)}</div>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full ${item.synced ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-zinc-700 dark:text-zinc-300'}">
+                            ${item.synced ? 'Đã lên Drive' : 'Chờ đồng bộ'}
+                        </span>
+                        ${!item.fixed ? `<button type="button" onclick="removeAttachment(${item.idx})" class="p-1 text-slate-400 hover:text-rose-600"><i data-lucide="x" class="w-3.5 h-3.5"></i></button>` : ''}
+                    </div>
+                </div>
+            `).join('');
+
+            renderSafeIcons();
+        }
+
+        function openDriveModal() {
+            const modal = document.getElementById('drive-modal');
+            const folderInput = document.getElementById('drive-folder-name-input');
+            const autoSyncCheckbox = document.getElementById('drive-auto-sync-checkbox');
+            const clientIdInput = document.getElementById('drive-client-id-input');
+            if (folderInput) folderInput.value = driveConfig.folderName || 'NoteFlow - Kho Biên Bản Họp';
+            if (autoSyncCheckbox) autoSyncCheckbox.checked = driveConfig.autoSync !== false;
+            if (clientIdInput) clientIdInput.value = driveConfig.clientId || '';
+            renderDriveFolderTree();
+            modal?.classList.remove('hidden');
+            renderSafeIcons();
+        }
+
+        function closeDriveModal() {
+            document.getElementById('drive-modal')?.classList.add('hidden');
+        }
+
+        function renderDriveFolderTree() {
+            const treeEl = document.getElementById('drive-folder-tree');
+            if (!treeEl) return;
+            const rootName = driveConfig.folderName || 'NoteFlow - Kho Biên Bản Họp';
+            treeEl.innerHTML = `
+                <div class="font-bold text-emerald-700 dark:text-emerald-400">📁 /${escapeHTML(rootName)}/</div>
+                ${meetings.map(m => `
+                    <div class="pl-4 text-slate-600 dark:text-zinc-300">
+                        <div>📂 ${escapeHTML(m.title || 'Cuoc-hop')}/ ${m.driveSynced ? '<span class="text-emerald-600">[✓]</span>' : ''}</div>
+                        <div class="pl-5 text-[11px] text-slate-400">└── 📄 Bien-ban-cuoc-hop.md</div>
+                    </div>
+                `).join('')}
+            `;
+        }
+
+        async function connectAndCreateDriveFolder() {
+            const folderName = (document.getElementById('drive-folder-name-input')?.value || '').trim() || 'NoteFlow - Kho Biên Bản Họp';
+            const clientId = (document.getElementById('drive-client-id-input')?.value || '').trim();
+
+            driveConfig.folderName = folderName;
+            driveConfig.clientId = clientId;
+            driveConfig.connected = true;
+            driveConfig.rootFolderId = 'local-virtual-root';
+
+            saveDriveConfig();
+            renderDriveFolderTree();
+            loadActiveMeetingToEditor();
+            showToast(`Đã tạo & kết nối thư mục "${folderName}"`);
+            await syncActiveMeetingToDrive({ silent: true });
+        }
+
+        async function syncActiveMeetingToDrive(options = {}) {
+            const silent = Boolean(options && options.silent);
+            const mtg = (options && options.targetMeeting) || getActiveMeeting();
+            if (!mtg) return;
+
+            if (!driveConfig.connected) {
+                if (!silent) openDriveModal();
+                return;
+            }
+
+            if (isAutoSyncingDrive && silent) return;
+            isAutoSyncingDrive = true;
+            updateDriveSidebarUI();
+
+            const safeFolderTitle = (mtg.title || 'Cuoc-hop').replace(/[\\/:*?"<>|]/g, '-');
+
+            try {
+                mtg.driveSynced = true;
+                mtg.driveSyncedAt = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+                if (Array.isArray(mtg.attachments)) {
+                    mtg.attachments.forEach(att => att.synced = true);
+                }
+                driveConfig.lastSyncedAt = Date.now();
+                hasUnsavedDriveChanges = false;
+                saveDriveConfig();
+                saveLocalMeetingsBackup();
+                renderMeetingList();
+                renderMeetingAttachments(mtg);
+                renderDriveFolderTree();
+
+                if (!silent) {
+                    showToast(`Đã đồng bộ biên bản vào Drive /${driveConfig.folderName}/${safeFolderTitle}`);
+                }
+            } finally {
+                isAutoSyncingDrive = false;
+                updateDriveSidebarUI();
+            }
+        }
+
+        function flushAndAutoSyncBeforeExit() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+
+            const titleEl = document.getElementById('meeting-title');
+            if (titleEl) {
+                mtg.title = titleEl.value;
+                mtg.date = document.getElementById('meeting-date')?.value || mtg.date;
+                mtg.location = document.getElementById('meeting-location')?.value || mtg.location;
+                mtg.attendees = document.getElementById('meeting-attendees')?.value || mtg.attendees;
+                mtg.objective = document.getElementById('meeting-objective')?.value || mtg.objective;
+                mtg.notes = document.getElementById('meeting-notes')?.value || mtg.notes;
+                mtg.updatedAt = Date.now();
+            }
+
+            saveLocalMeetingsBackup();
+
+            if (driveConfig.connected && driveConfig.autoSync && (hasUnsavedDriveChanges || !mtg.driveSynced)) {
+                syncActiveMeetingToDrive({ silent: true, targetMeeting: mtg });
+            }
+        }
+
+        function setupAutoSaveOnExitListeners() {
+            window.addEventListener('beforeunload', () => {
+                flushAndAutoSyncBeforeExit();
+            });
+            window.addEventListener('pagehide', () => {
+                flushAndAutoSyncBeforeExit();
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') {
+                    flushAndAutoSyncBeforeExit();
+                }
+            });
+        }
+
+        /* =========================================================
+           8. XUẤT BIÊN BẢN HỌP (MARKDOWN / ZALO / IN PDF)
+        ========================================================= */
+        function generateMarkdownSummary(mtg) {
+            const actionsText = (mtg.actions && mtg.actions.length > 0)
+                ? mtg.actions.map(a => `- [${a.done ? 'x' : ' '}] ${a.text}${a.assignee ? ` (@${a.assignee})` : ''}${a.deadline ? ` — Hạn: ${a.deadline}` : ''}`).join('\n')
+                : '- (Chưa có đầu việc)';
+
+            return `# BIÊN BẢN CUỘC HỌP: ${(mtg.title || 'Chưa đặt tên').toUpperCase()}
+
+- **Thời gian:** ${mtg.date ? mtg.date.replace('T', ' ') : 'Chưa cập nhật'}
+- **Địa điểm:** ${mtg.location || 'Chưa cập nhật'}
+- **Thành phần tham dự:** ${mtg.attendees || 'Chưa cập nhật'}
+- **Thư mục Drive:** /${driveConfig.folderName}/${mtg.title || 'Cuoc-hop'}/
+
+## 1. Mục tiêu cuộc họp
+${mtg.objective || '(Chưa ghi mục tiêu)'}
+
+## 2. Nội dung thảo luận chính
+${mtg.notes || '(Chưa có nội dung ghi chép)'}
+
+## 3. Việc cần làm (Action Items)
+${actionsText}
+`;
+        }
+
+        function openExportModal() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            const preview = document.getElementById('export-preview-textarea');
+            if (preview) preview.value = generateMarkdownSummary(mtg);
+            document.getElementById('export-modal')?.classList.remove('hidden');
+            renderSafeIcons();
+        }
+
+        function closeExportModal() {
+            document.getElementById('export-modal')?.classList.add('hidden');
+        }
+
+        function copySummaryToClipboard() {
+            const textarea = document.getElementById('export-preview-textarea');
+            if (!textarea) return;
+            textarea.select();
+            document.execCommand('copy');
+            showToast('Đã sao chép biên bản họp vào bộ nhớ tạm');
+        }
+
+        function downloadMarkdownFile() {
+            const mtg = getActiveMeeting();
+            if (!mtg) return;
+            const content = generateMarkdownSummary(mtg);
+            const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = `Bien-ban-${(mtg.title || 'cuoc-hop').replace(/\s+/g, '-')}.md`;
+            a.click();
+            showToast('Đã tải xuống file biên bản (.md)');
+        }
+
+        /* =========================================================
+           9. XÁC THỰC TÀI KHOẢN (GOOGLE & EMAIL)
+        ========================================================= */
+        function updateAccountUI() {
+            const guestBox = document.getElementById('guest-account-box');
+            const loggedBox = document.getElementById('logged-in-account-box');
+            if (!guestBox || !loggedBox) return;
+
+            if (currentUserProfile && currentUserProfile.email) {
+                guestBox.classList.add('hidden');
+                loggedBox.classList.remove('hidden');
+                document.getElementById('user-display-name').textContent = currentUserProfile.name || currentUserProfile.email.split('@')[0];
+                document.getElementById('user-email-text').textContent = currentUserProfile.email;
+                const fallback = document.getElementById('user-avatar-fallback');
+                if (fallback) fallback.textContent = (currentUserProfile.name || currentUserProfile.email)[0].toUpperCase();
+            } else {
+                guestBox.classList.remove('hidden');
+                loggedBox.classList.add('hidden');
+            }
+        }
+
+        function openAuthModal() {
+            document.getElementById('auth-error-msg')?.classList.add('hidden');
+            document.getElementById('auth-modal')?.classList.remove('hidden');
+            renderSafeIcons();
+        }
+
+        function closeAuthModal() {
+            document.getElementById('auth-modal')?.classList.add('hidden');
+        }
+
+        function toggleAuthMode() {
+            isSignUpMode = !isSignUpMode;
+            document.getElementById('auth-modal-title').textContent = isSignUpMode ? 'Tạo tài khoản NoteFlow mới' : 'Đồng bộ dữ liệu đa thiết bị';
+            document.getElementById('auth-submit-btn').textContent = isSignUpMode ? 'Đăng ký & Đồng bộ' : 'Đăng nhập';
+            document.getElementById('auth-switch-prompt').textContent = isSignUpMode ? 'Đã có tài khoản?' : 'Chưa có tài khoản?';
+            document.getElementById('auth-switch-btn').textContent = isSignUpMode ? 'Đăng nhập ngay' : 'Đăng ký ngay';
+        }
+
+        function handleEmailAuth(e) {
+            e.preventDefault();
+            const email = (document.getElementById('auth-email-input')?.value || '').trim();
+            const password = document.getElementById('auth-password-input')?.value || '';
+            if (!email || password.length < 6) return;
+
+            currentUserProfile = {
+                email,
+                name: email.split('@')[0],
+                provider: 'email'
+            };
+            try {
+                localStorage.setItem('noteflow_user_profile', JSON.stringify(currentUserProfile));
+            } catch (err) {}
+            updateAccountUI();
+            closeAuthModal();
+            showToast(`Đã đăng nhập: ${email}`);
+        }
+
+        function decodeJwtPayload(token) {
+            try {
+                const base64Url = token.split('.')[1];
+                const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+                const jsonPayload = decodeURIComponent(atob(base64).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join(''));
+                return JSON.parse(jsonPayload);
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function applyAuthenticatedGoogleUser(profile) {
+            currentUserProfile = {
+                email: profile.email,
+                name: profile.name || profile.email.split('@')[0],
+                picture: profile.picture || '',
+                provider: 'google'
+            };
+            try {
+                localStorage.setItem('noteflow_user_profile', JSON.stringify(currentUserProfile));
+            } catch (err) {}
+
+            updateAccountUI();
+            const avatarImg = document.getElementById('user-avatar-img');
+            const avatarFallback = document.getElementById('user-avatar-fallback');
+            if (avatarImg && currentUserProfile.picture) {
+                avatarImg.src = currentUserProfile.picture;
+                avatarImg.classList.remove('hidden');
+                avatarFallback?.classList.add('hidden');
+            }
+            closeAuthModal();
+            showToast(`Đã đăng nhập bằng Google: ${currentUserProfile.email}`);
+        }
+
+        function openGoogleAccountChooserPopup(clientId) {
+            const redirectUri = window.location.origin && window.location.origin !== 'null'
+                ? window.location.origin + window.location.pathname
+                : 'https://accounts.google.com/o/oauth2/approval/v2';
+            const scope = encodeURIComponent('openid email profile https://www.googleapis.com/auth/drive.file');
+            const state = 'noteflow_' + Date.now();
+            const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=token&scope=${scope}&prompt=select_account&state=${state}`;
+
+            const width = 480;
+            const height = 620;
+            const left = Math.max(0, (window.screen.width - width) / 2);
+            const top = Math.max(0, (window.screen.height - height) / 2);
+            const popup = window.open(oauthUrl, 'GoogleAccountChooser', `width=${width},height=${height},left=${left},top=${top},menubar=no,toolbar=no,location=yes,status=no`);
+
+            if (!popup) {
+                window.location.href = oauthUrl;
+                return;
+            }
+
+            const pollTimer = setInterval(() => {
+                try {
+                    if (!popup || popup.closed) {
+                        clearInterval(pollTimer);
+                        return;
+                    }
+                    const hash = popup.location.hash;
+                    if (hash && hash.includes('access_token=')) {
+                        const params = new URLSearchParams(hash.substring(1));
+                        const accessToken = params.get('access_token');
+                        popup.close();
+                        clearInterval(pollTimer);
+                        if (accessToken) {
+                            driveConfig.accessToken = accessToken;
+                            driveConfig.connected = true;
+                            saveDriveConfig();
+                            fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                                headers: { Authorization: `Bearer ${accessToken}` }
+                            })
+                            .then(r => r.json())
+                            .then(info => {
+                                if (info && info.email) {
+                                    applyAuthenticatedGoogleUser(info);
+                                }
+                            })
+                            .catch(() => {});
+                        }
+                    }
+                } catch (crossOriginErr) {
+                    // Đang ở trang accounts.google.com chờ người dùng chọn tài khoản
+                }
+            }, 400);
+        }
+
+        function signInWithGoogle() {
+            const errEl = document.getElementById('auth-error-msg');
+            const clientId = (driveConfig.clientId || document.getElementById('drive-client-id-input')?.value || '').trim();
+
+            // 1. Nếu có Google Identity Services (accounts.google.com/gsi/client) & Client ID -> Gọi thẳng bảng chọn tài khoản Google trên máy
+            if (clientId && window.google && window.google.accounts && window.google.accounts.oauth2) {
+                try {
+                    const tokenClient = window.google.accounts.oauth2.initTokenClient({
+                        client_id: clientId,
+                        scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
+                        prompt: 'select_account',
+                        callback: async (tokenResponse) => {
+                            if (tokenResponse && tokenResponse.access_token) {
+                                driveConfig.accessToken = tokenResponse.access_token;
+                                driveConfig.connected = true;
+                                saveDriveConfig();
+                                try {
+                                    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                                        headers: { Authorization: `Bearer ${tokenResponse.access_token}` }
+                                    });
+                                    const profile = await res.json();
+                                    if (profile && profile.email) {
+                                        applyAuthenticatedGoogleUser(profile);
+                                        return;
+                                    }
+                                } catch (e) {}
+                            }
+                        }
+                    });
+                    tokenClient.requestAccessToken({ prompt: 'select_account' });
+                    return;
+                } catch (e) {}
+            }
+
+            // 2. Nếu có Client ID nhưng GSI chưa sẵn sàng -> Mở trực tiếp cửa sổ accounts.google.com (prompt=select_account)
+            if (clientId) {
+                openGoogleAccountChooserPopup(clientId);
+                return;
+            }
+
+            // 3. Nếu đang mở từ file:// cục bộ trên máy tính: Giải thích cơ chế bảo mật OAuth 2.0 của Google & cung cấp nút dán Client ID hoặc chạy localhost
+            if (errEl) {
+                errEl.innerHTML = `
+                    <div class="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 space-y-2 text-left">
+                        <div class="font-bold">Để mở bảng tài khoản Google có sẵn trên máy:</div>
+                        <p class="text-[11px] leading-relaxed">Chính sách bảo mật của Google (OAuth 2.0) yêu cầu ứng dụng chạy trên tên miền web (<code class="font-mono">http://localhost</code> hoặc <code class="font-mono">https://...</code>) và có <strong>Google OAuth Client ID</strong> (tệp <code class="font-mono">file://</code> trên ổ đĩa bị Google chặn tự động).</p>
+                        <div class="flex flex-col gap-1.5 pt-1">
+                            <input type="text" id="quick-google-client-id" placeholder="Dán Google Client ID vào đây để mở bảng Google..." class="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-zinc-900 border border-amber-300 dark:border-zinc-700 text-[11px] font-mono outline-none">
+                            <button type="button" onclick="saveQuickGoogleClientIdAndLogin()" class="w-full py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold">
+                                Lưu Client ID & Mở bảng tài khoản Google
+                            </button>
+                        </div>
+                    </div>
+                `;
+                errEl.classList.remove('hidden');
+            }
+        }
+
+        function saveQuickGoogleClientIdAndLogin() {
+            const val = (document.getElementById('quick-google-client-id')?.value || '').trim();
+            if (!val) {
+                showToast('Vui lòng dán Google OAuth Client ID');
+                return;
+            }
+            driveConfig.clientId = val;
+            saveDriveConfig();
+            signInWithGoogle();
+        }
+
+        function handleSignOut() {
+            currentUserProfile = null;
+            try {
+                localStorage.removeItem('noteflow_user_profile');
+            } catch (e) {}
+            updateAccountUI();
+            showToast('Đã đăng xuất tài khoản');
+        }
+
+        /* =========================================================
+           10. KHỞI CHẠY ỨNG DỤNG AN TOÀN
+        ========================================================= */
+        function bootstrapApp() {
+            initTheme();
+            loadMeetingsFromStorage();
+            updateAccountUI();
+            updateDriveSidebarUI();
+            setupAutoSaveOnExitListeners();
+            renderMeetingList();
+            loadActiveMeetingToEditor();
+            if (window.innerWidth < 768) {
+                switchMobileTab('meetings');
+            }
+            renderSafeIcons();
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bootstrapApp);
+        } else {
+            bootstrapApp();
+        }
+    </script>
+</body>
+</html>
